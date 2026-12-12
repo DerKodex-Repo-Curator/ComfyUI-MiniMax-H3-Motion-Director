@@ -11,9 +11,14 @@ import torch
 
 import folder_paths
 
+from .torch_safe_globals import install as _install_torch_safe_globals
 from .cache_path import cache_root
 from .context_cache import context_fingerprint
 from .segment_cache import _write_via_temp
+
+# torch.load defaults to weights_only=True, which refuses the comfy NestedTensor this cache
+# persists: every read failed and the cache was never reused.
+_install_torch_safe_globals()
 
 log = logging.getLogger("ComfyUI-MiniMax-H3-Motion-Director.latent_context_cache")
 
