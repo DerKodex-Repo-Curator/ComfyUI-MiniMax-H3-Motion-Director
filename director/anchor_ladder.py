@@ -1300,6 +1300,10 @@ def build_anchor_segment(plan, item: AnchorItem):
         anchor_index=int(item.index),
         seed_override=int(item.seed),
         kind=SEGMENT_KIND_GENERATE,
+        # A boundary pose belongs to the shot that opens on it, so it renders
+        # with the same LoRA stack; an anchor drawn with a different look than
+        # the segment it pins is exactly the seam the ladder exists to avoid.
+        loras=list(getattr(owner, "loras", None) or []),
     )
 
 

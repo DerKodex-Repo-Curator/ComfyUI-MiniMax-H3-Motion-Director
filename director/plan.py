@@ -144,6 +144,12 @@ class SegmentPlan:
     anchor_out: int | None = None
     anchor_index: int | None = None
     seed_override: int | None = None
+    # Per-segment LoRA stack, as ``(file, strength)`` pairs in the order the
+    # timeline declares them. Empty means "sample with the model the graph
+    # handed us", which keeps every project saved before this field existed
+    # rendering exactly as it did. Declared last for the same reason as
+    # ``refmod_enabled``: other builders construct this dataclass by keyword.
+    loras: list[tuple[str, float]] = field(default_factory=list)
 
     @property
     def frame_count(self) -> int:
@@ -369,6 +375,57 @@ def parse_refmod_enabled(seg_data: dict | None) -> bool:
         if key in data:
             return bool(data[key])
     return True
+
+
+def parse_segment_loras(seg_data: dict | None) -> list[tuple[str, float]]:
+    """Per-segment LoRA stack declared on a timeline segment (default: none).
+
+    The timeline carries ``"loras": [{"file": ..., "strength": ...}, ...]``. A
+    missing or unreadable field means "no stack", which is the pre-existing
+    behaviour: the segment samples with the model the graph handed to the node.
+    Unreadable *entries* are dropped one at a time rather than failing the whole
+    render, so a malformed row cannot take the other rows of the stack with it.
+    A bare filename string is accepted as a full-strength entry.
+    """
+    data = seg_data if isinstance(seg_data, dict) else {}
+    raw = data.get("loras")
+    if not isinstance(raw, (list, tuple)):
+        return []
+
+    stack: list[tuple[str, float]] = []
+    for entry in raw:
+        if isinstance(entry, str):
+            name, strength = entry, 1.0
+        elif isinstance(entry, dict):
+            name = (
+                entry.get("file")
+                or entry.get("name")
+                or entry.get("loraFile")
+                or entry.get("lora_file")
+                or entry.get("loraName")
+                or entry.get("lora_name")
+                or ""
+            )
+            strength = entry.get(
+                "strength",
+                entry.get(
+                    "strengthModel",
+                    entry.get("strength_model", entry.get("weight", 1.0)),
+                ),
+            )
+        else:
+            continue
+        name = str(name or "").strip()
+        if not name:
+            continue
+        try:
+            stack.append((name, float(strength)))
+        except (TypeError, ValueError):
+            log.warning(
+                "Ignoring LoRA %r on a segment: strength %r is not a number.",
+                name, strength,
+            )
+    return stack
 
 
 def merge_common_references(
@@ -1057,6 +1114,7 @@ def build_director_plan(
                 anchor_prompt=str(seg_data.get("anchorPrompt") or seg_data.get("anchor_prompt") or "").strip(),
                 anchor_in=_optional_int(seg_data.get("anchorIn", seg_data.get("anchor_in"))),
                 anchor_out=_optional_int(seg_data.get("anchorOut", seg_data.get("anchor_out"))),
+                loras=parse_segment_loras(seg_data),
             )
         )
 

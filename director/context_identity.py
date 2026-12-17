@@ -113,7 +113,7 @@ def _timeline_source_identity(seg, plan) -> dict[str, Any]:
 
 def segment_identity(seg, plan) -> dict[str, Any]:
     tags = getattr(seg, "reference_tags", None) or {}
-    return {
+    identity = {
         "index": int(getattr(seg, "timeline_index", seg.index)),
         "start": int(seg.start_frame),
         "end": int(seg.end_frame),
@@ -140,6 +140,15 @@ def segment_identity(seg, plan) -> dict[str, Any]:
         ],
         "context_link": context_link_identity(seg),
     }
+    # A segment's own LoRA stack changes what its latent and its exported tail
+    # look like, so it belongs to the segment's identity: without it, swapping a
+    # segment's LoRA silently reused the cached first pass and Motion Context of
+    # the previous stack. Added only when a stack is declared, so projects that
+    # never use one keep their existing caches valid.
+    loras = list(getattr(seg, "loras", None) or [])
+    if loras:
+        identity["loras"] = [[str(name), float(strength)] for name, strength in loras]
+    return identity
 
 
 def generation_environment_identity(plan, settings: dict[str, Any]) -> dict[str, Any]:
