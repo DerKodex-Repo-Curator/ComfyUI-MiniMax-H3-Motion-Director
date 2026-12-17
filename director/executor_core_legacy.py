@@ -41,6 +41,7 @@ from .core_sampling import (
 )
 from .postprocess_config import normalize_postprocess_config, postprocess_cache_fingerprint
 from .refine_sampling import apply_global_refine
+from .segment_loras import apply_segment_loras
 from .first_pass_cache import (
     build_first_pass_settings,
     first_pass_device,
@@ -1720,6 +1721,15 @@ def execute_director_plan_core(
                     int(timeline_slot) + 1, exc,
                 )
 
+        # This segment's LoRA stack. ``apply_segment_loras`` returns the shared
+        # model untouched when the segment declares none, so every stage below
+        # gets the right model without the other segments seeing this segment's
+        # patches.
+        seg_model = apply_segment_loras(
+            model,
+            getattr(seg, "loras", None) or [],
+            label=f"on segment {int(timeline_slot) + 1}",
+        )
         seg_first_pass_settings = None if is_anchor else first_pass_settings
         if first_pass_settings is not None and replace_active and replace_spec is not None:
             seg_first_pass_settings = dict(first_pass_settings)
@@ -1762,7 +1772,7 @@ def execute_director_plan_core(
                         int(timeline_slot) + 1, int(seg_total),
                     )
                     samples = sample_single_stage(
-                        model=model, positive=positive, negative=negative, latent=latent, seed=seg_seed,
+                        model=seg_model, positive=positive, negative=negative, latent=latent, seed=seg_seed,
                         cfg=cfg, steps=steps, sampler_name=sampler, scheduler=scheduler,
                         shift_video=shift_video, shift_audio=shift_audio,
                         external_sampler=external_sampler, external_sigmas=external_sigmas,
@@ -1781,7 +1791,7 @@ def execute_director_plan_core(
                     )
             else:
                 samples = sample_single_stage(
-                    model=model, positive=positive, negative=negative, latent=latent, seed=seg_seed,
+                    model=seg_model, positive=positive, negative=negative, latent=latent, seed=seg_seed,
                     cfg=cfg, steps=steps, sampler_name=sampler, scheduler=scheduler,
                     shift_video=shift_video, shift_audio=shift_audio,
                     external_sampler=external_sampler, external_sigmas=external_sigmas,
@@ -1888,7 +1898,7 @@ def execute_director_plan_core(
             global_refine_config,
             task_key=seg.task_key,
             samples=samples,
-            model=model,
+            model=seg_model,
             vae=vae,
             positive=positive,
             negative=negative,
@@ -1956,7 +1966,7 @@ def execute_director_plan_core(
                 _audio_refine_started = time.perf_counter()
                 try:
                     samples = sample_audio_refine_pass(
-                        model=model,
+                        model=seg_model,
                         positive=positive,
                         negative=negative,
                         samples=samples,
@@ -2712,6 +2722,14 @@ def execute_director_plan_core(
         bridge_height = int(bridge_source.shape[1])
         bridge_width = int(bridge_source.shape[2])
         bridge_prompt = right.prompt if right.prompt != left.prompt else left.prompt
+        # The bridge is stitched onto the shot that opens on it, so it renders with
+        # that shot's LoRA stack - otherwise a bridged boundary would show the
+        # shared model's look next to a LoRA-styled segment.
+        bridge_model = apply_segment_loras(
+            model,
+            getattr(right, "loras", None) or [],
+            label=f"on the Source Bridge into segment {int(right.timeline_index) + 1}",
+        )
         if right.task_key == "v2v":
             bridge_prompt = reinforce_v2v_prompt(bridge_prompt)
         else:
@@ -2739,7 +2757,7 @@ def execute_director_plan_core(
             _record_vram_report(cleanup_segment_vram(enabled=True, unload_models=True))
         try:
             bridge_samples = sample_single_stage(
-                model=model, positive=positive, negative=negative, latent=latent, seed=seed,
+                model=bridge_model, positive=positive, negative=negative, latent=latent, seed=seed,
                 cfg=cfg, steps=steps, sampler_name=sampler, scheduler=scheduler,
                 shift_video=shift_video, shift_audio=shift_audio,
                 external_sampler=external_sampler, external_sigmas=external_sigmas,
@@ -2759,7 +2777,7 @@ def execute_director_plan_core(
             global_refine_config,
             task_key=right.task_key,
             samples=bridge_samples,
-            model=model,
+            model=bridge_model,
             vae=vae,
             positive=positive,
             negative=negative,
