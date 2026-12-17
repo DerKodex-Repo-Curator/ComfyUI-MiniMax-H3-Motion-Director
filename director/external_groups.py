@@ -394,6 +394,7 @@ def build_plan_from_external_groups(
         _resume_enabled,
         _resume_from_index,
         _run_selection_enabled,
+        parse_segment_loras,
         reinforce_r2v_prompt,
     )
 
@@ -570,6 +571,7 @@ def build_plan_from_external_groups(
                     source_clip=source_clip,
                     ui_index=int(src_index),
                     context_link=parse_context_link(seg_data, src_index),
+                    loras=parse_segment_loras(seg_data),
                 )
             )
         else:
@@ -744,6 +746,7 @@ def build_plan_from_external_groups(
                     ui_index=int(src_index),
                     reference_tags=effective.tags,
                     context_link=parse_context_link(seg_data, src_index),
+                    loras=parse_segment_loras(seg_data),
                 )
             )
 

@@ -400,6 +400,7 @@ def build_gen_director_plan(
         _run_selection_enabled,
         _resolve_export_mode,
         parse_refmod_enabled,
+        parse_segment_loras,
         segment_ref_audios_for_context,
         segment_refs_for_context,
     )
@@ -683,6 +684,7 @@ def build_gen_director_plan(
                 anchor_prompt=str(seg_data.get("anchorPrompt") or seg_data.get("anchor_prompt") or "").strip(),
                 anchor_in=_anchor_int(seg_data.get("anchorIn", seg_data.get("anchor_in"))),
                 anchor_out=_anchor_int(seg_data.get("anchorOut", seg_data.get("anchor_out"))),
+                loras=parse_segment_loras(seg_data),
             )
         )
 
