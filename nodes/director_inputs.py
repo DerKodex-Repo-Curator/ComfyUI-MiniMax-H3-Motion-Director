@@ -26,7 +26,7 @@ from ..director.rtx_deblur import apply_rtx_deblur
 from ..director.verbosity import ENV_OVERRIDE, apply_director_verbose
 from ..director.video_export import FINAL_VIDEO_REGISTRY
 from .director import MiniMaxH3MotionDirector as _BaseDirector
-from .conditioning import harvest_and_report_refmods, refmod_digest
+from .conditioning import harvest_and_report_refmods, prepare_refmods, refmod_digest
 from .director_common import (
     default_timeline_json,
     finalize_director_outputs,
@@ -160,6 +160,7 @@ class MiniMaxH3MotionDirector(_BaseDirector):
         postprocess_config="",
         director_inputs=None,
         refmod_conditioning=None,
+        refmods=None,
         verbose_logging=False,
         prompt=None,
         extra_pnginfo=None,
@@ -211,8 +212,10 @@ class MiniMaxH3MotionDirector(_BaseDirector):
         # harvest_refmod_refs for why. Harvested BEFORE the plan is built so the
         # plan builder knows these segments are reference-conditioned even though
         # they carry no built-in reference media of their own.
-        refmod_refs = harvest_and_report_refmods(refmod_conditioning)
+        # With `refmods` the pack node attaches the references; nothing to harvest.
+        refmod_refs = harvest_and_report_refmods(refmod_conditioning) if refmods is None else []
         refmod_identity = refmod_digest(refmod_refs)
+        encoded_blocks, encoded_identity = prepare_refmods(refmods, refmod_conditioning)
 
         plan = prepare_director_plan(
             timeline_data=effective_timeline_data,
@@ -227,8 +230,8 @@ class MiniMaxH3MotionDirector(_BaseDirector):
             motion_context_enabled=motion_context_enabled,
             i2v_groups=None,
             r2v_groups=None,
-            refmod_block_count=len(refmod_refs),
-            refmod_digest=refmod_identity,
+            refmod_block_count=len(refmod_refs) or len(encoded_blocks),
+            refmod_digest=encoded_identity or refmod_identity,
         )
         apply_director_inputs_to_plan(plan, normalized_inputs)
 
@@ -260,6 +263,7 @@ class MiniMaxH3MotionDirector(_BaseDirector):
             pin_renorm_enabled=pin_renorm_enabled,
             clear_vram_between_segments=clear_vram_between_segments,
             refmod_refs=refmod_refs,
+            refmods=refmods if encoded_blocks else None,
             postprocess_config=postprocess_config,
         )
 
@@ -268,6 +272,11 @@ class MiniMaxH3MotionDirector(_BaseDirector):
                 f"\n\nRefMod: {len(refmod_refs)} reference block(s) appended to every "
                 "segment. Only the RefMod payload was used - the prompt and frame "
                 "size of the connected conditioning are ignored."
+            )
+        elif encoded_blocks:
+            report = report + (
+                f"\n\nRefMod: {len(encoded_blocks)} mod(s) encoded with each segment prompt "
+                "(refmods input)."
             )
         elif refmod_conditioning is not None:
             report = report + (

@@ -35,7 +35,7 @@ from .director_common import (
     timeline_required_inputs,
     director_perf_inputs,
 )
-from .conditioning import harvest_and_report_refmods
+from .conditioning import harvest_and_report_refmods, prepare_refmods
 
 _CATEGORY = "MiniMaxH3"
 
@@ -355,6 +355,18 @@ class MiniMaxH3MotionDirector:
                         ),
                     },
                 ),
+                # Appended at the very end, same positional-safety rule. A socket, not a widget.
+                "refmods": (
+                    "H3_REFMOD,H3_REF_MODS",
+                    {
+                        "tooltip": (
+                            "Optional RefMods from H3RefModLoader (ComfyUI-H3RefModPicker). "
+                            "Each segment is then conditioned by H3RefModsToVideo, so the "
+                            "text encoder sees the mod pictures, which style LoRAs need. "
+                            "Reference segments only; connect this or refmod_conditioning."
+                        ),
+                    },
+                ),
             },
             "hidden": {
                 "unique_id": "UNIQUE_ID",
@@ -438,6 +450,7 @@ class MiniMaxH3MotionDirector:
         extra_pnginfo=None,
         refmod_conditioning=None,
         verbose_logging=False,
+        refmods=None,
         **kwargs,
     ):
         # ComfyUI binds inputs to parameters by name, so anything still in kwargs
@@ -473,7 +486,9 @@ class MiniMaxH3MotionDirector:
         # harvest_refmod_refs for why. Harvested BEFORE the plan is built so the
         # plan builder knows these segments are reference-conditioned even though
         # they carry no built-in reference media of their own.
-        refmod_refs = harvest_and_report_refmods(refmod_conditioning)
+        # With `refmods` the pack node attaches the references; nothing to harvest.
+        refmod_refs = harvest_and_report_refmods(refmod_conditioning) if refmods is None else []
+        encoded_blocks, encoded_identity = prepare_refmods(refmods, refmod_conditioning)
 
         plan = prepare_director_plan(
             timeline_data=timeline_data,
@@ -488,7 +503,8 @@ class MiniMaxH3MotionDirector:
             motion_context_enabled=motion_context_enabled,
             i2v_groups=i2v_groups,
             r2v_groups=r2v_groups,
-            refmod_block_count=len(refmod_refs),
+            refmod_block_count=len(refmod_refs) or len(encoded_blocks),
+            refmod_digest=encoded_identity,
         )
 
         if bool(getattr(plan, "mixed_mode", False)):
@@ -523,6 +539,7 @@ class MiniMaxH3MotionDirector:
             audio_refine_steps=audio_refine_steps,
             audio_refine_denoise=audio_refine_denoise,
             refmod_refs=refmod_refs,
+            refmods=refmods if encoded_blocks else None,
             pin_renorm_enabled=pin_renorm_enabled,
             clear_vram_between_segments=clear_vram_between_segments,
             postprocess_config=postprocess_config,
@@ -536,6 +553,11 @@ class MiniMaxH3MotionDirector:
                 f"\n\nRefMod: {len(refmod_refs)} reference block(s) appended to every "
                 "segment. Only the RefMod payload was used - the prompt and frame "
                 "size of the connected conditioning are ignored."
+            )
+        elif encoded_blocks:
+            report = report + (
+                f"\n\nRefMod: {len(encoded_blocks)} mod(s) encoded with each segment prompt "
+                "(refmods input)."
             )
         elif refmod_conditioning is not None:
             report = report + (

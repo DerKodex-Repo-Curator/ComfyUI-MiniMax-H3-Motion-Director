@@ -350,6 +350,12 @@ Rules for this template:
 
 ### 6.4 Identity from RefMod instead of Pictures
 
+**RefMod with a style LoRA:** load an `fl2va` checkpoint (measured: `ref2va` checkpoints rendered realistic,
+both `int8` and `w6a8`), and wire `H3RefModLoader` into the Director's `refmods` input instead of
+`refmod_conditioning`. `refmod_conditioning` adds only the reference latents, so the text encoder never sees the
+mod and the output can lose the style. `refmods` encodes the prompt together with the mod pictures (needs
+ComfyUI-H3RefModPicker, reference segments only; connect one of the two inputs).
+
 When the replacement identity is carried by RefMod (`refmod_conditioning` wired on the
 Director) and the window carries **no** reference pictures, there are no `<Picture N>`
 slots to define. Swap the two `<Picture N>` lines for the subject line plus the

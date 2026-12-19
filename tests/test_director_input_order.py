@@ -81,6 +81,8 @@ EXPECTED_INPUT_ORDER: list[tuple[str, str]] = [
     ("optional", "latent_continuation_enabled"),
     # Same rule again: appended at the end of the optional block.
     ("optional", "verbose_logging"),
+    # RefMods encoded with the prompt. A socket only, appended at the end.
+    ("optional", "refmods"),
 ]
 
 # Section headers the frontend actively collapses (minimax_director_sections_core.mjs).

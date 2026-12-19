@@ -463,6 +463,71 @@ def _load_minimax_nodes():
     return MiniMaxH3ImageToVideo, MiniMaxH3ReferenceToVideo
 
 
+def _log_encoded_refmods() -> None:
+    import logging
+
+    logging.getLogger(__name__).info(
+        "[RefMod] segment encoded with the mod pictures by H3RefModsToVideo (refmods input)."
+    )
+
+
+def _load_refmod_node():
+    import nodes as comfy_nodes
+
+    node = getattr(comfy_nodes, "NODE_CLASS_MAPPINGS", {}).get("H3RefModsToVideo")
+    if node is None:
+        raise RuntimeError(
+            "The `refmods` input needs the H3RefModsToVideo node from ComfyUI-H3RefModPicker. "
+            "Install that pack, or use `refmod_conditioning` instead."
+        )
+    return node
+
+
+def _refmod_references(ref_images, ref_videos, ref_video_audios, ref_audios) -> list:
+    """The segment's own references in the shape ``H3RefModsToVideo`` collects them."""
+    soundtracks = ref_video_audios or {}
+    entries = [
+        {"kind": "image", "data": data, "name": name}
+        for name, data in (ref_images or {}).items() if data is not None
+    ]
+    entries += [
+        {"kind": "video", "data": data, "name": name,
+         "audio": soundtracks.get("ref_video_audio_" + name.rsplit("_", 1)[-1])}
+        for name, data in (ref_videos or {}).items() if data is not None
+    ]
+    entries += [
+        {"kind": "audio", "data": data, "name": name}
+        for name, data in (ref_audios or {}).items() if data is not None
+    ]
+    return entries
+
+
+def prepare_refmods(refmods, refmod_conditioning) -> tuple[list, str]:
+    """Reference blocks and cache identity for the ``refmods`` input.
+
+    The blocks are only used to count and fingerprint the mods: the pack node builds the
+    ones that reach the model. The identity is prefixed so that the same mod wired through
+    ``refmod_conditioning`` never reuses a latent sampled with a different text encoding.
+    """
+    if refmods is None:
+        return [], ""
+    if refmod_conditioning is not None:
+        raise ValueError("Connect only one of `refmods` and `refmod_conditioning`.")
+    rows = [(refmods, 1.0)] if hasattr(refmods, "ref_block") else list(refmods)
+    if rows and hasattr(rows[0], "ref_block"):
+        rows = [refmods]
+    blocks = [
+        row[0].ref_block(min(1.0, float(row[1])))
+        for row in rows if row[0] is not None and float(row[1]) > 0
+    ]
+    return blocks, ("encoded-" + refmod_digest(blocks)) if blocks else ""
+
+
+def refmods_for_segment(refmods, segment):
+    """``refmods`` for a segment that opted in, else ``None`` (see ``refmod_enabled``)."""
+    return refmods if getattr(segment, "refmod_enabled", True) else None
+
+
 def _unpack_positive_latent(out):
     args = None
     if hasattr(out, "args"):
@@ -524,9 +589,14 @@ def run_minimax_conditioning(
     ref_video_audios=None,
     ref_audios=None,
     ref_image_size: str = "match",
+    refmods=None,
     **kwargs,
 ):
-    """Build positive conditioning + AV latent via official MiniMax H3 nodes."""
+    """Build positive conditioning + AV latent via official MiniMax H3 nodes.
+
+    With ``refmods`` the reference path runs through ``H3RefModsToVideo`` instead, so the
+    text encoder sees the mod pictures together with the segment's own references.
+    """
     ref_images = ref_images or _reference_images_dict_from_kwargs(kwargs)
     ref_videos = _reference_videos_dict(ref_videos)
     for name, frames in (ref_videos or {}).items():
@@ -546,7 +616,26 @@ def run_minimax_conditioning(
         or ref_video_audios
     )
 
-    if use_reference:
+    if refmods:
+        if first_frame is not None or last_frame is not None:
+            raise ValueError(
+                "`refmods` works on reference segments only: this segment pins a first or last "
+                "frame. Use `refmod_conditioning`, or switch RefMods off for the segment."
+            )
+        out = _load_refmod_node().execute(
+            clip=clip,
+            prompt=prompt,
+            width=width,
+            height=height,
+            length=length,
+            ref_image_size=ref_image_size,
+            video_vae=vae,
+            audio_vae=audio_vae,
+            references=_refmod_references(ref_images, ref_videos, ref_video_audios, ref_audios),
+            mods=refmods,
+        )
+        _log_encoded_refmods()
+    elif use_reference:
         if audio_vae is None:
             raise ValueError("MiniMax H3 r2v/r2flv/v2v/rv2v / reference conditioning requires audio_vae.")
         out = MiniMaxH3ReferenceToVideo.execute(

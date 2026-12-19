@@ -30,6 +30,7 @@ from ..nodes.conditioning import (
     append_minimax_keyframes,
     append_refmod_references,
     refmod_refs_for_segment,
+    refmods_for_segment,
     run_minimax_conditioning,
 )
 from ..patches import motion_context_patch_status
@@ -499,6 +500,7 @@ def execute_director_plan_core(
     audio_refine_steps: int = 6,
     audio_refine_denoise: float = 0.5,
     refmod_refs: list | None = None,
+    refmods=None,
     pin_renorm_enabled: bool = False,
     clear_vram_between_segments: bool = True,
     postprocess_config: str | dict[str, Any] = "",
@@ -1426,6 +1428,7 @@ def execute_director_plan_core(
             width=ctx_w, height=ctx_h, length=num_frames, task_key=seg.task_key,
             first_frame=first_frame, last_frame=last_frame, ref_images=ref_images,
             ref_videos=ref_videos, ref_video_audios=ref_video_audios, ref_audios=ref_audios,
+            refmods=refmods_for_segment(refmods, seg),
         )
         if seg.task_key == "r2flv" and not is_anchor:
             # Ref2va + FL2v Hybrid: the official reference node built minimal refs
@@ -2747,6 +2750,7 @@ def execute_director_plan_core(
             width=bridge_width, height=bridge_height, length=5, task_key=right.task_key,
             first_frame=None, last_frame=None, ref_images=ref_images, ref_videos=ref_videos,
             ref_video_audios=ref_video_audios, ref_audios=ref_audios,
+            refmods=refmods_for_segment(refmods, right),
         )
         positive = append_minimax_keyframe_anchors(
             positive, vae=vae, first_frame=first_anchor, last_frame=last_anchor,
